@@ -47,6 +47,21 @@ def estado():
             "pasta": str(PASTA), "versao_navegador": kb._cmd("Browser.getVersion")["product"]}
 
 
+def _acordar_motor(eid, alvo_aba, tentativas=40):
+    """Dispara a ação da extensão na aba e espera o service worker do motor aparecer; None se não vier."""
+    kb._cmd("Extensions.triggerAction", {"id": eid, "targetId": alvo_aba})
+    motor = f"chrome-extension://{eid}/motor.js"
+    for i in range(tentativas):
+        alvo = next((x for x in kb._cmd("Target.getTargets")["targetInfos"]
+                     if x.get("type") == "service_worker" and x.get("url") == motor), None)
+        if alvo:
+            return alvo
+        if i and i % 20 == 0:
+            kb._cmd("Extensions.triggerAction", {"id": eid, "targetId": alvo_aba})
+        time.sleep(.1)
+    return None
+
+
 def executar(acao, dados=None):
     """O alvo é sempre a aba da Kani; URLs duplicadas são recusadas pelo motor."""
     with _trava, kb.trabalho("Extensão: " + acao) as aba:
@@ -59,17 +74,15 @@ def executar(acao, dados=None):
         tabs = [x for x in alvos if x.get("type") == "tab" and x.get("url") == url]
         if len(tabs) != 1:
             raise kb.ErroKB("A página precisa ter uma única aba com esse endereço.")
-        kb._cmd("Extensions.triggerAction", {"id": eid, "targetId": tabs[0]["targetId"]})
-        motor = f"chrome-extension://{eid}/motor.js"
-        alvo = None
-        for _ in range(40):
-            alvo = next((x for x in kb._cmd("Target.getTargets")["targetInfos"]
-                         if x.get("type") == "service_worker" and x.get("url") == motor), None)
-            if alvo:
-                break
-            time.sleep(.1)
+        alvo = _acordar_motor(eid, tabs[0]["targetId"])
         if not alvo:
-            raise kb.ErroKB("O motor da extensão não iniciou.")
+            # Autocura (2026-11-13): o service worker some (suspenso/caído) e triggerAction não o acorda mais;
+            # recarregar a extensão (loadUnpacked) só reinicia o motor, sem tocar nas abas (WhatsApp segue intacto).
+            eid = instalar()["id"]
+            alvo = _acordar_motor(eid, tabs[0]["targetId"], tentativas=80)
+        if not alvo:
+            raise kb.ErroKB("O motor da extensão não iniciou nem após recarregar a extensão "
+                            "(kb.py --onde kanicode extensao instalar). Confira chrome://extensions.")
         sessao = kb._cmd("Target.attachToTarget", {"targetId": alvo["targetId"], "flatten": True})["sessionId"]
         try:
             pronto = None
@@ -124,7 +137,7 @@ def executar(acao, dados=None):
 def comando(acao="estado", dados=None):
     if acao == "estado":
         return estado()
-    if acao == "instalar":
+    if acao in ("instalar", "recarregar"):
         return instalar()
     if acao == "gerenciar":
         return kb.nova("chrome://extensions/")
