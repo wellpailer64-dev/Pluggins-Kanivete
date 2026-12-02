@@ -11,3 +11,5 @@ __pycache__/
 *.pyc
 # KaniCode: repositório próprio (github.com/wellpailer64-dev/KaniCode), mora aqui dentro
 kanicode/
+# KaniHand: prints, log e estado ficam só neste PC
+kanihand/dados/
