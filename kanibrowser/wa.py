@@ -963,6 +963,10 @@ def main():
     a = ap.parse_args()
     PORTA = a.porta
     try:
+        r = _via_waha(a)   # API primeiro, sem esperar a vez do navegador
+        if r is not None:
+            return r
+        a.waha_tentado = True
         from kb import reservar_whatsapp
         with reservar_whatsapp(PORTA, a.acao + (": " + a.conversa if a.conversa else "")):
             return executar(a)
@@ -1015,7 +1019,7 @@ def _via_waha(a):
 
 def executar(a):
     try:
-        r = _via_waha(a)
+        r = None if getattr(a, "waha_tentado", False) else _via_waha(a)
         if r is not None:
             return r
         garantir_whatsapp()
