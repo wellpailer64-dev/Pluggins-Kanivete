@@ -970,8 +970,54 @@ def main():
         print("ERRO:", e); return 1
 
 
+def _via_waha(a):
+    """Envio pelo WAHA (API, sem navegador) antes do WhatsApp do navegador. None = nada saiu, segue pelo navegador.
+    Texto vai na WAHA grátis; arquivo só na Plus (waha_cliente.enviar_arquivo devolve falhou_antes na Core)."""
+    if a.acao != "enviar" or a.sim or os.environ.get("KANICODE_SEM_WAHA"):
+        return None
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "kanicode"))
+        import waha_cliente
+    except Exception:
+        return None
+    alvo = a.conversa.strip()
+    if a.arquivo:
+        if not os.path.isfile(a.arquivo):
+            return None
+        legenda = legenda_marcada(a.texto.replace("\\n", "\n"), alvo, a.sem_marca)
+        chave = trava_envio(alvo, open(a.arquivo, "rb").read() + legenda.encode(), a.reenviar, 24)
+        import mimetypes
+        tipo = mimetypes.guess_type(a.arquivo)[0] or ""
+        como_doc = a.documento or (tipo.startswith("video/") and os.path.getsize(a.arquivo) > LIMITE_VIDEO and not a.comprimir)
+        estado, nota = waha_cliente.enviar_arquivo(alvo, a.arquivo, legenda, como_doc)
+        nome = os.path.basename(a.arquivo)
+    else:
+        if not a.texto.strip():
+            return None
+        texto = a.texto.replace("\\n", "\n")
+        if "kanicode" in norm(alvo) and texto.startswith("[KANI]"):
+            texto = MARCA_KANI + " " + texto[len("[KANI]"):].lstrip(" :")
+        if a.sem_marca:
+            registrar_sem_marca(texto)
+        elif "kanicode" in norm(alvo) and not texto.startswith((MARCA_KANI, "🟢 KANI:", "[KANI]")):
+            texto = MARCA_KANI + " " + texto
+        chave = trava_envio(alvo, texto.encode(), a.reenviar, 0.25)
+        estado, nota = waha_cliente.enviar_texto(alvo, texto)
+        nome = "texto"
+    if estado == "falhou_antes":
+        print("  WAHA:", nota, "-> navegador", file=sys.stderr, flush=True)
+        return None
+    marca_envio(chave, estado)
+    if estado == "enviado":
+        print(f"enviado (WAHA): {nome} | {nota}"); return 0
+    print(f"INCERTO (WAHA), não reenvie sem olhar a conversa: {nome} | {nota}"); return 3
+
+
 def executar(a):
     try:
+        r = _via_waha(a)
+        if r is not None:
+            return r
         garantir_whatsapp()
         if a.acao == "conversas":
             nomes = js(LISTA)
